@@ -1,0 +1,11 @@
+{
+  "name": "genai-project",
+  "private": true,
+  "scripts": {
+    "backlog": "backlog",
+    "board": "backlog browser --no-open"
+  },
+  "devDependencies": {
+    "backlog.md": "2.0.0"
+  }
+}
