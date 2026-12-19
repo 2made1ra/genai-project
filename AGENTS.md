@@ -18,7 +18,8 @@ If named roles are unavailable, give the subagent the matching TOML instructions
 
 Use [project-shell](.agents/skills/project-shell/SKILL.md), [project-git](.agents/skills/project-git/SKILL.md), [project-backlog](.agents/skills/project-backlog/SKILL.md) and [project-tests](.agents/skills/project-tests/SKILL.md) for recurring operations. Read the matching `SKILL.md` directly if it is missing from the skill picker.
 
-Use the [Makefile](Makefile) for recurring project commands. Run `make` for help, `make install` after a fresh clone, `make board` for the local UI and `make tasks` to list cards.
+Use the [Makefile](Makefile) for recurring project commands. Run `make` for help and `make install` after a fresh clone.
+Prefer `make tui` for the interactive terminal board. Use `make tasks` for plain text. Start the web UI with `make board` only on request.
 Run the `backlog …` examples below as `make backlog ARGS='…'` to use the project installation.
 
 Use only Codex `@Browser` for links, previews, interactions and screenshots. Disable automatic opening. If unavailable, report the URL and pending check.

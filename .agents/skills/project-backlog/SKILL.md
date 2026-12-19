@@ -18,4 +18,4 @@ Search before creating. Keep cards and milestones in English. Use the CLI for re
 Use `To Do` for agreed work, `In Progress` while working, `Review` at handoff and `Done` after the user accepts the result and the criteria are met.
 Check the affected card with `task view <id>`. Include board changes in the Git review.
 
-Start the local UI with `make board`. Open the printed loopback URL in Codex `@Browser` only. Keep automatic browser opening, auto-commit and remote operations off.
+Prefer `make tui` in an interactive terminal to view the board. Use `make tasks` for non-interactive output. Only on explicit request, start the web UI with `make board` and open the loopback URL in Codex `@Browser`. Keep automatic browser opening, auto-commit and remote operations off.
