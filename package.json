@@ -1,5 +1,5 @@
 {
-  "name": "genai-project",
+  "name": "moka",
   "private": true,
   "scripts": {
     "backlog": "backlog",

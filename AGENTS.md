@@ -3,16 +3,18 @@
 Read the [rule index](rules/index.md) and the rules relevant to the task.
 Keep the product agreement in [SPEC.md](SPEC.md) and the work plan in Backlog.md.
 
-- Reply to the user in concise Russian with English technical terms. Write repository content, delegation prompts and agent reports in English.
+- Reply to the user in concise Russian with English technical terms. Write delegation prompts, agent reports and repository content in English. The sole file exception is `GUIDE.md`, written directly in Russian with English technical terms.
 - Stay within the approved task. Agree on extra work before acting. Keep unanswered questions in the final chat message until resolved. Respect explicit deferrals.
-- Hand off small changes for the user's review. Explain the key choice, its trade-off and where to look in the code.
+- Agents write the code. Follow the [learning rules](rules/learning.md) for small reviews, verbal explanations and progress notes on the current card.
+- Use one chat per milestone by default. When asked to continue from Backlog.md or take the next task, use [project-backlog](.agents/skills/project-backlog/SKILL.md) to resume from the current card before proposing new work.
 - Work on `main`. Wait for review and approval before each Conventional Commit. Push only when authorized.
 - Run tests only via `$project-tests` at the end of a milestone or major feature.
 
 ## Delegation
 
 The coordinator owns scope, user questions, the board and Git. Delegate code to [implementer](.codex/agents/implementer.toml), testing to [tester](.codex/agents/tester.toml) and file or specification checks to [spec-reviewer](.codex/agents/spec-reviewer.toml).
-If named roles are unavailable, give the subagent the matching TOML instructions explicitly.
+At the end of each step, delegate its [guide entry](rules/guide.md) to [guide-writer](.codex/agents/guide-writer.toml). Discuss it with the user before writing it and include the approved entry in the commit review.
+If a named role is unavailable, give the subagent the matching TOML instructions and any specified model and reasoning effort explicitly.
 
 ## Project tools
 
