@@ -12,6 +12,7 @@ Adapt [BaristaBot from the Google and Kaggle cafe ordering lab](https://www.kagg
 
 - Run the demo with one local user. In SQLite, each row in `conversations` belongs to a user in `users` and has its own LangGraph `thread_id`. Each user can have at most one active conversation.
 - On CLI restart, look up the local user's active conversation and resume its thread from SQLite checkpoints, even before an order exists. Load any linked cart without replaying earlier tool calls.
+- Set a timeout for each model request. Retry only transient provider errors, up to a fixed limit. On failure, notify the user clearly and preserve the conversation and cart without replaying completed tool calls.
 - A conversation can have at most one order. Create it on the first successful `add_to_order`. Browsing the menu or asking for a recommendation creates no order.
 - When the model requests `confirm_order`, show the current cart and pause for an explicit `y` or `n` in the CLI. A refusal keeps the cart and conversation active.
 - Only the graph can call `place_order`. Route there directly after `y` if the order and cart contents still match what the user approved. Any change requires fresh confirmation.

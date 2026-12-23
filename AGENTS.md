@@ -25,6 +25,7 @@ Prefer `make tui` for the interactive terminal board. Use `make tasks` for plain
 Run the `backlog …` examples below as `make backlog ARGS='…'` to use the project installation.
 
 Use only Codex `@Browser` for links, previews, interactions and screenshots. Disable automatic opening. If unavailable, report the URL and pending check.
+Do not use Context7 in this project. When you need documentation, open the official documentation directly in Codex `@Browser`.
 For OpenDesign use Local Codex throughout. Report unavailability and wait for an explicit request before changing modes.
 
 <!-- BACKLOG.MD GUIDELINES START -->
