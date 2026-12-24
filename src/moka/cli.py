@@ -1,9 +1,11 @@
 import sqlite3
 import sys
+from argparse import ArgumentParser
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from os import getenv
 from pathlib import Path
+from typing import TYPE_CHECKING, Literal
 
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
@@ -19,18 +21,37 @@ from moka.state import OrderSnapshot
 from moka.storage import Store
 from moka.tracing import TraceTurn, tracing
 
+if TYPE_CHECKING:
+    from loguru import Message
+
+    from moka.terminal import Terminal
+
 DB_PATH = Path("moka.db")
+CHECKOUT_DECISIONS = {"y": "approve", "n": "disapprove"}
 
 
 @contextmanager
-def _tool_logging() -> Iterator[Callable[[str, str], None]]:
+def _tool_logging(
+    on_event: Callable[[str, str], None] | None = None,
+) -> Iterator[Callable[[str, str], None]]:
     if getenv("LOGURU_AUTOINIT", "true").lower() in {"1", "true", "yes", "y", "ok", "on"}:
         with suppress(ValueError):
             logger.remove(0)
     scope = object()
     tool_logger = logger.bind(moka_tool_log=scope)
+    stderr = sys.stderr
+    write_stderr = on_event is None or not stderr.isatty()
+
+    def sink(message: Message) -> None:
+        if write_stderr:
+            stderr.write(message)
+            stderr.flush()
+        if on_event is not None:
+            extra = message.record["extra"]
+            on_event(extra["tool"], extra["status"])
+
     sink_id = logger.add(
-        sys.stderr,
+        sink,
         level="INFO",
         format="{message}",
         filter=lambda record: record["extra"].get("moka_tool_log") is scope,
@@ -41,7 +62,7 @@ def _tool_logging() -> Iterator[Callable[[str, str], None]]:
     )
 
     def emit(tool: str, status: str) -> None:
-        tool_logger.info("tool={} status={}", tool, status)
+        tool_logger.info("tool={tool} status={status}", tool=tool, status=status)
 
     try:
         yield emit
@@ -54,7 +75,7 @@ def _dollars(cents: int) -> str:
     return f"${dollars}.{remainder:02d}"
 
 
-def _checkout_decision(snapshot: OrderSnapshot) -> str:
+def _checkout_answer(snapshot: OrderSnapshot) -> str:
     try:
         _, labels = load_menu()
         drinks, milks = labels.drinks, labels.milk
@@ -73,49 +94,87 @@ def _checkout_decision(snapshot: OrderSnapshot) -> str:
         )
     print(f"Итого — {_dollars(snapshot['total'])}")
 
-    decisions = {"y": "approve", "n": "disapprove"}
     answer = input("Подтвердить заказ? [y/n] ").strip()
-    while answer not in decisions:
+    while answer not in CHECKOUT_DECISIONS:
         answer = input("Введите y или n: ").strip()
-    return decisions[answer]
+    return answer
 
 
-def _run_session(graph: CompiledStateGraph, store: Store, trace_turn: TraceTurn) -> None:
-    config: RunnableConfig = {
-        "configurable": {"thread_id": store.active_thread(user_id=1)}
-    }
-    print("MOKA: Здравствуйте! Чем могу помочь? Для выхода введите «выход».")
+def _run_session(
+    graph: CompiledStateGraph,
+    store: Store,
+    trace_turn: TraceTurn,
+    ui: Terminal | None,
+) -> None:
+    thread_id = store.active_thread(user_id=1)
+    config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
+    messages_seen = 0
+    if ui is None:
+        print("MOKA: Здравствуйте! Чем могу помочь? Для выхода введите «выход».")
     try:
-        pending = graph.get_state(config).interrupts
+        checkpoint = graph.get_state(config)
+        pending = checkpoint.interrupts
+        if ui is not None:
+            history = checkpoint.values.get("messages", [])
+            messages_seen = len(history)
+            ui.restore(history, store.get_order(thread_id))
         while True:
+            request = None
             turn: Command | dict[str, list[HumanMessage]]
             if pending:
                 confirmation = pending[0]
-                decision = _checkout_decision(confirmation.value)
+                confirm = ui.confirm if ui is not None else _checkout_answer
+                decision = CHECKOUT_DECISIONS[confirm(confirmation.value)]
                 turn = Command(resume={confirmation.id: decision})
             else:
-                request = input("Вы: ").strip()
+                request = (ui.request() if ui is not None else input("Вы: ")).strip()
                 if request.casefold() in {"выход", "quit"}:
                     break
                 if not request:
                     continue
                 turn = {"messages": [HumanMessage(content=request)]}
 
-            with trace_turn(config["configurable"]["thread_id"]) as callbacks:
+            if ui is not None:
+                ui.start(request)
+            with trace_turn(thread_id) as callbacks:
+                if ui is not None:
+                    callbacks = [*(callbacks or []), ui.callback]
                 state = graph.invoke(turn, config={**config, "callbacks": callbacks})
             pending = state.get("__interrupt__", ())
+            complete = state.get("confirmed") is True
+            if ui is not None:
+                messages = state.get("messages", [])
+                snapshot = None if complete else store.get_order(thread_id)
+                ui.finish(messages[messages_seen:], snapshot, bool(pending))
+                messages_seen = len(messages)
             if pending:
                 continue
-            print(f"MOKA: {state['messages'][-1].text}")
-            if state.get("confirmed") is True:
-                config = {"configurable": {"thread_id": store.active_thread(user_id=1)}}
+            if ui is None:
+                print(f"MOKA: {state['messages'][-1].text}")
+            if complete:
+                thread_id = store.active_thread(user_id=1)
+                config = {"configurable": {"thread_id": thread_id}}
+                messages_seen = 0
     except (EOFError, KeyboardInterrupt):
-        print()
+        if ui is None:
+            print()
 
-    print("MOKA: До свидания!")
+    if ui is None:
+        print("MOKA: До свидания!")
 
 
-def main() -> int:
+def _terminal(
+    mode: Literal["tui", "ascii"] | None, model: str,
+) -> AbstractContextManager[Terminal | None]:
+    if mode is None or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return nullcontext()
+
+    from moka.terminal import Terminal
+
+    return Terminal(mode, model)
+
+
+def main(mode: Literal["tui", "ascii"] | None = None) -> int:
     try:
         settings = load_settings()
     except (OSError, ValueError):
@@ -130,11 +189,12 @@ def main() -> int:
         store = Store(DB_PATH)
         with (
             SqliteSaver.from_conn_string(str(DB_PATH)) as checkpointer,
-            _tool_logging() as on_tool_event,
+            _terminal(mode, settings.llm.model) as ui,
+            _tool_logging(ui.event if ui is not None else None) as on_tool_event,
             tracing(settings) as trace_turn,
         ):
             graph = build_graph(settings, checkpointer, store, on_tool_event=on_tool_event)
-            _run_session(graph, store, trace_turn)
+            _run_session(graph, store, trace_turn, ui)
     except sqlite3.Error:
         print(
             "Не удалось открыть или сохранить диалог. Проверьте доступ к файлу moka.db.",
@@ -145,4 +205,12 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = ArgumentParser(description="Запустить MOKA.")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--tui", dest="mode", action="store_const", const="tui", help="Полноэкранный интерфейс"
+    )
+    modes.add_argument(
+        "--ascii", dest="mode", action="store_const", const="ascii", help="Чат с ASCII-графикой"
+    )
+    raise SystemExit(main(parser.parse_args().mode))

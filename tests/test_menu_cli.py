@@ -27,6 +27,9 @@ from moka.storage import Store
 from moka.tools import serialize_menu
 
 
+NEXT_STEP_QUESTION = "Хотите добавить что-нибудь ещё или перейти к оформлению?"
+
+
 def tool_call(name: str, call_id: str, **args: object) -> AIMessage:
     return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": call_id}])
 
@@ -48,19 +51,24 @@ class ScriptedChatModel(GenericFakeChatModel):
         return self.bind(tools=tools, **kwargs)
 
 
+def offline_session(test: TestCase) -> tuple[Path, Settings]:
+    db_path = Path(test.enterContext(TemporaryDirectory())) / "test.db"
+    test.enterContext(
+        patch.dict("os.environ", {"LANGFUSE_MEDIA_UPLOAD_ENABLED": "false"}, clear=True)
+    )
+    settings = Settings(
+        _env_file=None,
+        llm=LLMSettings(model="test-model", timeout_seconds=1.0, max_retries=0),
+        polza_api_key=SecretStr("test-provider-key"),
+        langfuse_public_key=None,
+        langfuse_secret_key=None,
+    )
+    return db_path, settings
+
+
 class MenuCliTest(TestCase):
     def setUp(self) -> None:
-        self.db_path = Path(self.enterContext(TemporaryDirectory())) / "test.db"
-        self.enterContext(
-            patch.dict("os.environ", {"LANGFUSE_MEDIA_UPLOAD_ENABLED": "false"}, clear=True)
-        )
-        self.settings = Settings(
-            _env_file=None,
-            llm=LLMSettings(model="test-model", timeout_seconds=1.0, max_retries=0),
-            polza_api_key=SecretStr("test-provider-key"),
-            langfuse_public_key=None,
-            langfuse_secret_key=None,
-        )
+        self.db_path, self.settings = offline_session(self)
 
     def run_cli(
         self,
@@ -159,7 +167,7 @@ class MenuCliTest(TestCase):
         add_request = "Добавьте латте с овсяным молоком"
         timeout_request = "Покажите меню"
         permanent_error_request = "Что в корзине?"
-        cart_reply = "Корзина обновлена. Вы можете спросить, что сейчас в заказе."
+        cart_reply = f"Корзина обновлена. Вы можете спросить, что сейчас в заказе. {NEXT_STEP_QUESTION}"
         error_reply = "Не удалось получить ответ. Попробуйте чуть позже."
         call_id = "add-latte"
         requests: list[httpx.Request] = []
@@ -222,6 +230,7 @@ class MenuCliTest(TestCase):
                 )
 
         self.assertIn(f"MOKA: {cart_reply}", output)
+        self.assertEqual(output.count(NEXT_STEP_QUESTION), 1)
         self.assertEqual(resumed.count(f"MOKA: {error_reply}"), 2)
         histories = [json.loads(request.content)["messages"] for request in requests]
         self.assertEqual(
@@ -289,7 +298,7 @@ class MenuCliTest(TestCase):
             tool_call("clear_order", "clear"),
             AIMessage(content="Корзина пуста."),
         )
-        self.run_cli(
+        output = self.run_cli(
             model,
             "Что в корзине?",
             "Ещё один такой же",
@@ -302,6 +311,10 @@ class MenuCliTest(TestCase):
                 "tool=clear_order status=success",
             ),
         )
+        before_clear, cleared, after_clear = output.partition("MOKA: Корзина пуста.")
+        self.assertTrue(cleared)
+        self.assertEqual(before_clear.count(NEXT_STEP_QUESTION), 1)
+        self.assertNotIn(NEXT_STEP_QUESTION, after_clear)
         self.assertEqual(reply.call_count, 8)
         _, messages = reply.call_args.args
         results = {
@@ -345,14 +358,14 @@ class MenuCliTest(TestCase):
                     {"drink": "Cappuccino", "milk": "Almond"},
                 ],
             ),
-            AIMessage(content="Добавил два латте и капучино. Итого $13.50."),
+            AIMessage(content=f"Добавил два латте и капучино. Итого $13.50. {NEXT_STEP_QUESTION}"),
         )
 
         def choose_milk() -> str:
             self.assertIsNone(store.get_order(thread))
             return choice
 
-        self.run_cli(
+        output = self.run_cli(
             model,
             "Какой кофе есть на миндальном?",
             request,
@@ -362,6 +375,8 @@ class MenuCliTest(TestCase):
                 "tool=add_to_order status=success",
             ),
         )
+        self.assertIn("Добавил два латте и капучино. Итого $13.50.", output)
+        self.assertEqual(output.count(NEXT_STEP_QUESTION), 1)
         _, clarification_history = reply.call_args_list[-2].args
         self.assertEqual(
             [message.content for message in clarification_history[-3:]],
@@ -402,6 +417,7 @@ class MenuCliTest(TestCase):
                     expected_tool_logs=("tool=add_to_order status=error",),
                 )
                 self.assertIn(expected_message, output.casefold())
+                self.assertNotIn(NEXT_STEP_QUESTION, output)
                 self.assertEqual(store.get_order(thread), original_cart)
 
     def test_store_isolates_users_and_preserves_prices_at_addition(self):

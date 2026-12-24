@@ -1,4 +1,5 @@
 import logging
+import re
 from collections.abc import Callable
 from typing import Literal
 
@@ -31,6 +32,7 @@ MENU_UNAVAILABLE = "Сейчас меню недоступно. Попробуй
 RESPONSE_UNAVAILABLE = "Не удалось получить ответ. Попробуйте чуть позже."
 CART_UPDATED = "Корзина обновлена. Вы можете спросить, что сейчас в заказе."
 CART_MUTATIONS = {"add_to_order", "clear_order"}
+ADD_NEXT_STEP = "Хотите добавить что-нибудь ещё или перейти к оформлению?"
 
 
 def create_model(settings: Settings) -> ChatOpenAI:
@@ -96,6 +98,13 @@ def _normalize_response(
     if call["id"] and call["name"] in available_tools:
         return response
     return AIMessage(content=fallback)
+
+
+def _with_add_next_step(reply: AIMessage) -> AIMessage:
+    sentences = re.split(r"(?<=[.!?])(?=\s)|(?=\n)", reply.text)
+    summary = "".join(sentence for sentence in sentences if "?" not in sentence).strip()
+    content = f"{summary or CART_UPDATED} {ADD_NEXT_STEP}"
+    return reply.model_copy(update={"content": content})
 
 
 def _tool_error(error: Exception) -> str:
@@ -172,9 +181,15 @@ def build_graph(
             response = active_model.invoke([system_message, *model_history])
         except Exception as error:
             logger.debug("Model invocation failed (%s)", type(error).__name__)
-            return {"messages": [AIMessage(content=fallback)]}
-
-        reply = _normalize_response(response, available_tools, fallback)
+            reply = AIMessage(content=fallback)
+        else:
+            reply = _normalize_response(response, available_tools, fallback)
+        if (
+            isinstance(last, ToolMessage)
+            and last.name == "add_to_order"
+            and last.status == "success"
+        ):
+            reply = _with_add_next_step(reply)
         return {"messages": [reply]}
 
     def route_agent(state: State) -> Literal["prepare_confirmation", "tools", "__end__"]:
