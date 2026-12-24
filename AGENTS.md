@@ -3,7 +3,7 @@
 Read the [rule index](rules/index.md) and the rules relevant to the task.
 Keep the product agreement in [SPEC.md](SPEC.md) and the work plan in Backlog.md.
 
-- Reply to the user in concise Russian with English technical terms. Write delegation prompts, agent reports and repository content in English. The sole file exception is `GUIDE.md`, written directly in Russian with English technical terms.
+- Reply to the user in concise Russian with English technical terms. Write delegation prompts, agent reports and identifiers in English. Use English for repository content by default. Use Russian for customer-facing strings and localization values. Write `GUIDE.md` directly in Russian with English technical terms.
 - Stay within the approved task. Agree on extra work before acting. Keep unanswered questions in the final chat message until resolved. Respect explicit deferrals.
 - Agents write the code. Follow the [learning rules](rules/learning.md) for small reviews, verbal explanations and progress notes on the current card.
 - Use one chat per milestone by default. When asked to continue from Backlog.md or take the next task, use [project-backlog](.agents/skills/project-backlog/SKILL.md) to resume from the current card before proposing new work.
