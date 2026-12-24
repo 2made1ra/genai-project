@@ -72,12 +72,14 @@ class MenuHistory:
     _menu: _Receipt | None = None
 
     def record(self, receipt: _Receipt) -> None:
+        """Track the last menu receipt until checkout completes."""
         if receipt.name == "get_menu":
             self._menu = receipt
         elif receipt.name == "place_order" and receipt.status == "success":
             self._menu = None
 
     def for_reply(self, reply: str) -> dict:
+        """Reuse the saved menu only when its revision matches and the reply succeeded."""
         menu = self._menu
         if menu is None or menu.result is None or "menu" not in menu.payload:
             return {}
@@ -94,19 +96,23 @@ class MenuHistory:
 
 
 def _money(cents: int) -> str:
+    """Format integer cents as a dollar amount with two decimal places."""
     dollars, remainder = divmod(cents, 100)
     return f"${dollars}.{remainder:02}"
 
 
 def _spaced(left: str, right: str, width: int) -> str:
+    """Align a label and its value with at least one space between them."""
     return left + " " * max(1, width - len(left) - len(right)) + right
 
 
 def _safe(text: str) -> str:
+    """Strip control characters that should not reach the terminal display."""
     return _CONTROL.sub("", text)
 
 
 def _labels() -> MenuLabels:
+    """Load Russian menu labels, falling back to empty lookup tables."""
     try:
         _, labels = load_menu()
         return labels
@@ -115,6 +121,7 @@ def _labels() -> MenuLabels:
 
 
 def _label(value: object, labels: dict[str, str], fallback: str) -> str:
+    """Resolve a menu key or display label to its Russian name."""
     if isinstance(value, str):
         value = value.strip().casefold()
         for key, label in labels.items():
@@ -124,6 +131,7 @@ def _label(value: object, labels: dict[str, str], fallback: str) -> str:
 
 
 def _item_name(item: OrderItem | dict, labels: MenuLabels) -> str:
+    """Format a Russian drink name with its milk choice when present."""
     drink = item.get("drink_ru") or _label(
         item["drink"], labels.drinks, "Напиток из прежнего меню"
     )
@@ -137,6 +145,7 @@ def _item_name(item: OrderItem | dict, labels: MenuLabels) -> str:
 
 
 def _cart_rows(items: list[OrderItem], total: int, width: int) -> list[Text]:
+    """Lay out quantities, item prices, and the cart total as terminal rows."""
     if not items:
         return [Text("Пусто", style=_MUTED)]
     width = min(width, _PRICE_WIDTH)
@@ -165,12 +174,14 @@ def _cart_rows(items: list[OrderItem], total: int, width: int) -> list[Text]:
 
 
 def cart(snapshot: OrderSnapshot | None, width: int) -> Text:
+    """Render a cart snapshot, including the empty state."""
     if snapshot is None:
         return Text("Пусто", style=_MUTED)
     return Text("\n").join(_cart_rows(snapshot["items"], snapshot["total"], width))
 
 
 def _prices(rows: list[tuple[str, str]], width: int) -> list[Text]:
+    """Lay out menu prices in one or two columns based on the available width."""
     width = min(width, _PRICE_WIDTH)
     left_column = (width - len(_PRICE_GUTTER)) // 2
     right_column = width - left_column - len(_PRICE_GUTTER)
@@ -188,6 +199,7 @@ def _prices(rows: list[tuple[str, str]], width: int) -> list[Text]:
 
 
 def _menu_rows(payload: dict, width: int) -> list[Text]:
+    """Render localized menu categories, prices, and milk surcharges."""
     rows = []
     menu, labels = payload["menu"], payload["labels_ru"]
     for key, category in menu["categories"].items():
@@ -216,6 +228,7 @@ def _menu_rows(payload: dict, width: int) -> list[Text]:
 
 
 def _payload(result: ToolMessage | None) -> dict:
+    """Decode a successful tool message when its JSON payload is an object."""
     if result is None or result.status != "success":
         return {}
     try:
@@ -226,6 +239,7 @@ def _payload(result: ToolMessage | None) -> dict:
 
 
 def _events(events: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Collapse running and outcome events into compact receipt statuses."""
     outcomes = []
     running = {}
     waiting = None
@@ -252,6 +266,7 @@ def _events(events: list[tuple[str, str]]) -> list[tuple[str, str]]:
 def _collect(
     messages: list[AnyMessage], events: list[tuple[str, str]]
 ) -> tuple[dict[int, list[_Receipt]], list[_Receipt]]:
+    """Bind tool calls and results by ID and keep unmatched events as receipts."""
     results = {
         message.tool_call_id: message for message in messages if isinstance(message, ToolMessage)
     }
@@ -290,6 +305,7 @@ def _collect(
 
 
 def _arguments(args: dict | None) -> list[Text]:
+    """Format recognized order items from tool arguments for display."""
     items = args.get("items") if args else None
     if not isinstance(items, list):
         return []
@@ -305,6 +321,7 @@ def _arguments(args: dict | None) -> list[Text]:
 
 
 def _receipt_summary(receipt: _Receipt, status: str) -> str:
+    """Summarize a tool result with counts, a cart amount, or its outcome."""
     if receipt.status != "success":
         return status
     payload = receipt.payload
@@ -321,6 +338,7 @@ def _receipt_summary(receipt: _Receipt, status: str) -> str:
 
 
 def _render_receipt(receipt: _Receipt) -> list[Text]:
+    """Render a single compact line for a tool receipt."""
     status, tone = _STATES.get(receipt.status, _STATES["requested"])
     summary = _receipt_summary(receipt, status)
     return [
@@ -335,6 +353,7 @@ type _DetailField = str | tuple[str, str | Sequence[str | Text]]
 
 
 def _duration(seconds: float) -> str:
+    """Choose readable millisecond or second precision for an elapsed time."""
     if seconds < 0.001:
         return "<1ms"
     if seconds < 0.01:
@@ -345,6 +364,7 @@ def _duration(seconds: float) -> str:
 def _span_rows(
     name: str, tone: str, seconds: float | None, body: list[_DetailField], width: int
 ) -> list[Text]:
+    """Draw a timed trace entry with indented fields and branch markers."""
     header = Text.assemble(("● ", tone), (name, f"bold {tone}"))
     if seconds is not None:
         header.append(f" {_duration(seconds)}", _MUTED)
@@ -371,6 +391,7 @@ def _span_rows(
 
 
 def _model_rows(span: Span, width: int) -> list[Text]:
+    """Render the model ID, reported token counts, and recognized decision."""
     fields = []
     if model := model_identifier(span.name):
         fields.append(("Model", model))
@@ -391,6 +412,7 @@ def _model_rows(span: Span, width: int) -> list[Text]:
 
 
 def _menu_counts(payload: dict) -> list[str]:
+    """Count drinks by category and available milk options for a trace result."""
     categories = payload["menu"]["categories"]
     labels = payload["labels_ru"]["categories"]
     counts = [
@@ -408,6 +430,7 @@ def _menu_counts(payload: dict) -> list[str]:
 def _tool_rows(
     receipt: _Receipt, span: Span | None, width: int, confirmation: list[_DetailField]
 ) -> list[Text]:
+    """Render recognized tool results and checkout status in the expanded trace."""
     if receipt.name not in _TOOLS and receipt.name != "place_order":
         return []
     status = span.status if span is not None else receipt.status
@@ -441,6 +464,7 @@ def _tool_rows(
 
 
 def _matching_receipt(receipts: list[_Receipt], span: Span) -> int | None:
+    """Match a span by call ID, falling back to the name when an ID is absent."""
     candidates = [
         (index, receipt.call_id) for index, receipt in enumerate(receipts)
         if receipt.name == span.name
@@ -456,6 +480,7 @@ def _matching_receipt(receipts: list[_Receipt], span: Span) -> int | None:
 def _trace_rows(
     receipts: list[_Receipt], events: list[tuple[str, str]], trace: TurnTrace | None, width: int
 ) -> list[Text]:
+    """Combine callback spans and receipt details in execution order."""
     remaining = [
         receipt for receipt in receipts
         if receipt.call_id is not None or receipt.status not in _CONFIRMATION_UPDATES
@@ -469,6 +494,7 @@ def _trace_rows(
     model_calls = tool_calls = 0
 
     def confirmation_fields(*statuses: str) -> list[_DetailField]:
+        """Consume the next matching confirmation transition and format it."""
         if not confirmations or confirmations[0] not in statuses:
             return []
         status = confirmations.popleft()
@@ -481,6 +507,7 @@ def _trace_rows(
         return fields
 
     def append_receipt(receipt: _Receipt, span: Span | None = None) -> None:
+        """Add a tool receipt with the confirmation transitions it explains."""
         nonlocal tool_calls
         fields = []
         if receipt.name in _TOOLS:
@@ -536,6 +563,7 @@ def _trace_rows(
 
 
 def _markup(line: str) -> tuple[str, bool]:
+    """Strip supported heading and emphasis markers and flag headings."""
     line = line.strip()
     heading = line.startswith("#") or (line.startswith("**") and line.endswith("**"))
     line = re.sub(r"^#{1,6}\s+", "", line)
@@ -544,11 +572,13 @@ def _markup(line: str) -> tuple[str, bool]:
 
 
 def _table_cells(line: str) -> list[str]:
+    """Split a pipe-separated reply row into cells when it has multiple columns."""
     cells = [cell.strip() for cell in line.strip("|").split("|")]
     return cells if len(cells) > 1 else []
 
 
 def _reply_rows(reply: str, shown_menu: dict, width: int) -> list[Text]:
+    """Format reply lines and remove duplicate entries from the displayed menu."""
     width = min(width, _PRICE_WIDTH)
     known_prices = {}
     categories = set()
@@ -618,6 +648,7 @@ def _render_turn(
     width: int,
     trace: TurnTrace | None,
 ) -> list[Text]:
+    """Combine customer input, execution activity, and the reply for one turn."""
     receipts, unbound = _collect(messages, events)
     request = next((message.text for message in messages if isinstance(message, HumanMessage)), "")
     broad_request = bool(_FULL_MENU.fullmatch(request))
@@ -633,12 +664,14 @@ def _render_turn(
     rows = []
 
     def append_group(group: list[Text]) -> None:
+        """Add a nonempty block with a separating blank line when needed."""
         if group:
             if rows:
                 rows.append(Text())
             rows.extend(group)
 
     def append_receipts(entries: list[_Receipt]) -> None:
+        """Update menu history and add receipt lines in compact view."""
         nonlocal turn_menu
         for entry in entries:
             menu_history.record(entry)
@@ -686,6 +719,7 @@ def transcript(
     menu_history: MenuHistory | None = None,
     trace: TurnTrace | None = None,
 ) -> Text:
+    """Render guest turns and attach the supplied events to the latest turn."""
     if menu_history is None:
         menu_history = MenuHistory()
     starts = [

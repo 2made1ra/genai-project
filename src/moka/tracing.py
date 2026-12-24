@@ -15,11 +15,13 @@ class _LangfuseCallbackHandler(CallbackHandler):
     """Record model error types without exposing provider exception messages."""
 
     def on_llm_error(self, error: BaseException, **kwargs: Any) -> None:
+        """Report the exception type to Langfuse in place of the provider message."""
         super().on_llm_error(RuntimeError(type(error).__name__), **kwargs)
 
 
 @contextmanager
 def tracing(settings: Settings) -> Iterator[TraceTurn]:
+    """Enable tracing only with both Langfuse keys and flush traces on exit."""
     public_key = settings.langfuse_public_key
     secret_key = settings.langfuse_secret_key
     if (
@@ -40,6 +42,7 @@ def tracing(settings: Settings) -> Iterator[TraceTurn]:
 
     @contextmanager
     def trace_turn(thread_id: str) -> Iterator[list[BaseCallbackHandler] | None]:
+        """Group this turn's Langfuse callbacks under the conversation ID."""
         with propagate_attributes(session_id=thread_id):
             yield [_LangfuseCallbackHandler(public_key=project_key)]
 

@@ -76,6 +76,7 @@ class Turn:
 
 
 def _keys(fd: int, encoding: str) -> Iterator[str]:
+    """Decode terminal input into characters and recognized escape sequences."""
     decoder = getincrementaldecoder(encoding)(errors="replace")
     escape = ""
     while data := os.read(fd, 256):
@@ -96,12 +97,14 @@ def _keys(fd: int, encoding: str) -> Iterator[str]:
 
 
 def _fit(text: Text, width: int) -> Text:
+    """Copy a styled line and truncate or pad it to the available cells."""
     line = text.copy()
     line.truncate(width, overflow="ellipsis", pad=True)
     return line
 
 
 def _extend_trace(previous: TurnTrace | None, current: TurnTrace) -> TurnTrace:
+    """Merge checkout spans and sum durations when both invocations were measured."""
     if previous is None:
         return current
     seconds = (
@@ -114,6 +117,7 @@ def _extend_trace(previous: TurnTrace | None, current: TurnTrace) -> TurnTrace:
 
 class Terminal:
     def __init__(self, mode: str, model: str = "") -> None:
+        """Set up the terminal view, animation state, and callback collector."""
         self.callback = TerminalActivity(self.activity, TOOL_SCENES.keys() - {"place_order"}, model)
         self._ascii = mode == "ascii"
         self._details = False
@@ -148,6 +152,7 @@ class Terminal:
         )
 
     def __enter__(self) -> Self:
+        """Enable character-by-character input and start the live terminal display."""
         fd = sys.stdin.fileno()
         original = termios.tcgetattr(fd)
         settings = termios.tcgetattr(fd)
@@ -165,12 +170,15 @@ class Terminal:
         return self
 
     def __exit__(self, *exc: object) -> None:
+        """Stop the live display and restore the original terminal settings."""
         self._cleanup.close()
 
     def request(self) -> str:
+        """Prompt for and read the next customer request."""
         return self._read("Вы › ")
 
     def confirm(self, snapshot: OrderSnapshot) -> str:
+        """Show the reviewed cart and wait for an explicit y or n answer."""
         prompt = CONFIRM_PROMPT
         with self._lock:
             self._approval = snapshot
@@ -195,6 +203,7 @@ class Terminal:
             prompt = RETRY_CONFIRM_PROMPT
 
     def _read(self, prompt: str) -> str:
+        """Read an input line while handling view, detail, and scroll keys."""
         with self._lock:
             self._prompt = prompt
             self._input = ""
@@ -225,6 +234,7 @@ class Terminal:
         raise EOFError
 
     def restore(self, messages: list[AnyMessage], snapshot: OrderSnapshot | None) -> None:
+        """Load checkpoint messages and the cart into the terminal view."""
         with self._lock:
             if messages:
                 self._turns.append(Turn(messages, []))
@@ -232,6 +242,7 @@ class Terminal:
             self._revision += 1
 
     def start(self, request: str | None) -> None:
+        """Start a graph run and retain the reviewed amount when resuming checkout."""
         with self._lock:
             self._request = request
             self._resume = request is None
@@ -247,6 +258,7 @@ class Terminal:
             self._revision += 1
 
     def activity(self, name: str) -> None:
+        """Turn a model or tool callback into an animation cue."""
         with self._lock:
             if name in {"think", "error"}:
                 self._set_scene(name)
@@ -263,6 +275,7 @@ class Terminal:
             self._revision += 1
 
     def event(self, tool: str, status: str) -> None:
+        """Record an execution outcome and update the visible status."""
         with self._lock:
             self._events.append((tool, status))
             self._revision += 1
@@ -281,6 +294,7 @@ class Terminal:
     def finish(
         self, messages: list[AnyMessage], snapshot: OrderSnapshot | None, pending: bool
     ) -> None:
+        """Save the run details, update the cart, and show any confirmed interrupt."""
         with self._lock:
             trace = self.callback.finish()
             if not pending:
@@ -307,6 +321,7 @@ class Terminal:
         self, turns: list[Turn], messages: list[AnyMessage], events: list[ToolEvent],
         trace: TurnTrace | None,
     ) -> None:
+        """Append a new turn or merge a checkout resume into its existing turn."""
         if trace is not None and self._resume and turns:
             previous = turns.pop()
             turn = Turn(
@@ -320,6 +335,7 @@ class Terminal:
         turns.append(turn)
 
     def _set_scene(self, scene: str) -> None:
+        """Switch animation scenes and clear queued gestures for a final status."""
         self._scene = scene
         self._scene_since = monotonic()
         if scene in FINAL_SCENES:
@@ -327,6 +343,7 @@ class Terminal:
             self._gestures.clear()
 
     def _frame(self, now: float) -> tuple[str, int]:
+        """Choose the next gesture or scene frame from the elapsed time."""
         if self._gesture is not None:
             gesture, started = self._gesture
             duration = ASCII_GESTURE_SECONDS if self._ascii else GESTURE_SECONDS
@@ -347,9 +364,11 @@ class Terminal:
         return scene, min(39, int(40 * elapsed / duration))
 
     def _wrapped(self, text: Text, width: int) -> list[Text]:
+        """Wrap a styled line to the current chat width."""
         return list(text.wrap(self._console, width, overflow="fold", no_wrap=False))
 
     def _render(self) -> Text:
+        """Compose the current Rich frame using the viewport and cached transcript."""
         width, height = self._console.size
         with self._lock:
             ascii_mode = self._ascii
@@ -460,6 +479,7 @@ class Terminal:
         details: bool,
         ascii_mode: bool,
     ) -> list[Text]:
+        """Lay out transcript blocks with the cart or order preview when needed."""
         blocks = []
         menu_history = MenuHistory()
         if not turns:
@@ -481,6 +501,7 @@ class Terminal:
         return self._wrapped(Text("\n\n").join(blocks), width)
 
     def _sidebar(self, basket: list[Text], scene: str, tick: int, width: int, height: int) -> list[Text]:
+        """Fit the portrait and cart summary inside the TUI sidebar."""
         art_width = width - 4
         art_height = max(0, height - 7)
         lines = []
@@ -501,11 +522,13 @@ class Terminal:
 
     @staticmethod
     def _center(line: Text, width: int) -> Text:
+        """Center a styled line within the available terminal cells."""
         left = max(0, (width - line.cell_len) // 2)
         return _fit(Text(" " * left).append(line), width)
 
     @staticmethod
     def _prompt_line(prompt: str, answer: str, width: int) -> Text:
+        """Fit the prompt and input cursor in the footer, shortening long input."""
         if width < cell_len(CONFIRM_PROMPT) + 4 and prompt in COMPACT_CONFIRM_PROMPTS:
             prompt = COMPACT_CONFIRM_PROMPTS[prompt]
             if width < cell_len(prompt) + 4:

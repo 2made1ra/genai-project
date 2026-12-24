@@ -34,6 +34,7 @@ class TurnTrace:
 
 
 def model_identifier(*values: object) -> str:
+    """Return the first candidate that fits the display format for a model ID."""
     return next(
         (value for value in values if isinstance(value, str) and _MODEL_ID.fullmatch(value)),
         "",
@@ -41,6 +42,7 @@ def model_identifier(*values: object) -> str:
 
 
 def _token_count(*values: object) -> int | None:
+    """Return the first nonnegative integer token count, when available."""
     return next((value for value in values if type(value) is int and value >= 0), None)
 
 
@@ -48,6 +50,7 @@ class TerminalActivity(BaseCallbackHandler):
     def __init__(
         self, activity: Callable[[str], None], tool_names: Collection[str], model: str = ""
     ) -> None:
+        """Connect animation cues and initialize the thread-safe callback state."""
         self._activity = activity
         self._tool_names = tool_names
         self._model = model
@@ -60,6 +63,7 @@ class TerminalActivity(BaseCallbackHandler):
         self._placed = False
 
     def start(self) -> None:
+        """Reset recorded spans and timers for one graph invocation."""
         with self._lock:
             self._runs.clear()
             self._root = self._seconds = self._placement = None
@@ -67,18 +71,22 @@ class TerminalActivity(BaseCallbackHandler):
             self._active = True
 
     def snapshot(self) -> TurnTrace | None:
+        """Read the active trace so the screen can render calls in progress."""
         with self._lock:
             return self._snapshot() if self._active else None
 
     def finish(self) -> TurnTrace:
+        """Stop collecting callbacks and return the invocation trace."""
         with self._lock:
             self._active = False
             return self._snapshot()
 
     def _snapshot(self) -> TurnTrace:
+        """Build an immutable trace in the order callbacks started."""
         return TurnTrace(tuple(span for span, _ in self._runs.values()), self._seconds)
 
     def _complete(self, run_id: UUID, status: str, **details: Any) -> None:
+        """Close a running span with its elapsed time and result fields."""
         if run_id in self._runs:
             span, started = self._runs[run_id]
             if span.status == "running":
@@ -97,6 +105,7 @@ class TerminalActivity(BaseCallbackHandler):
         invocation_params: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
+        """Start timing a chat call and signal the thinking animation."""
         params = invocation_params or {}
         name = model_identifier(
             (metadata or {}).get("ls_model_name"),
@@ -110,6 +119,7 @@ class TerminalActivity(BaseCallbackHandler):
         self._activity("think")
 
     def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
+        """Record the model decision and any reported token counts."""
         generation = next((group[0] for group in response.generations if group), None)
         if not isinstance(generation, ChatGeneration) or not isinstance(generation.message, AIMessage):
             with self._lock:
@@ -150,6 +160,7 @@ class TerminalActivity(BaseCallbackHandler):
                 )
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
+        """Mark the model span as failed and signal the error animation."""
         with self._lock:
             self._complete(run_id, "error", decision="error")
         self._activity("error")
@@ -163,6 +174,7 @@ class TerminalActivity(BaseCallbackHandler):
         tool_call_id: str | None = None,
         **kwargs: Any,
     ) -> None:
+        """Track the tool by run ID and signal its animation."""
         name = (serialized or {}).get("name")
         if isinstance(name, str):
             with self._lock:
@@ -173,6 +185,7 @@ class TerminalActivity(BaseCallbackHandler):
             self._activity(name)
 
     def on_tool_end(self, output: Any, *, run_id: UUID, **kwargs: Any) -> None:
+        """Close the tool span using its tool message status when available."""
         if isinstance(output, Command) and isinstance(output.update, dict):
             output = next(iter(output.update.get("messages", ())), None)
         with self._lock:
@@ -182,6 +195,7 @@ class TerminalActivity(BaseCallbackHandler):
                 self._complete(run_id, "success")
 
     def on_tool_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
+        """Mark a raised tool invocation as failed."""
         with self._lock:
             self._complete(run_id, "error")
 
@@ -196,6 +210,7 @@ class TerminalActivity(BaseCallbackHandler):
         metadata: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
+        """Start timing the graph invocation or its order-placement node."""
         with self._lock:
             if not self._active:
                 return
@@ -210,10 +225,12 @@ class TerminalActivity(BaseCallbackHandler):
                 self._runs[run_id] = (Span("graph", name, "running"), monotonic())
 
     def order_placed(self) -> None:
+        """Record the commit signal that confirms successful placement."""
         with self._lock:
             self._placed = True
 
     def _finish_chain(self, run_id: UUID) -> None:
+        """Stop the matching graph timer and apply any placement result."""
         with self._lock:
             if self._root is not None and self._root[0] == run_id:
                 self._seconds = monotonic() - self._root[1]
@@ -223,7 +240,9 @@ class TerminalActivity(BaseCallbackHandler):
                 self._placement = None
 
     def on_chain_end(self, outputs: Any, *, run_id: UUID, **kwargs: Any) -> None:
+        """Record elapsed graph or placement time when its chain returns."""
         self._finish_chain(run_id)
 
     def on_chain_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
+        """Close any tracked graph or placement timer when its chain raises."""
         self._finish_chain(run_id)

@@ -36,6 +36,7 @@ ADD_NEXT_STEP = "Хотите добавить что-нибудь ещё или
 
 
 def create_model(settings: Settings) -> ChatOpenAI:
+    """Configure the Polza chat model with the selected model, timeout and retry limit."""
     return ChatOpenAI(
         model=settings.llm.model,
         base_url=POLZA_BASE_URL,
@@ -47,6 +48,7 @@ def create_model(settings: Settings) -> ChatOpenAI:
 
 
 def _current_menu_history(history: list[AnyMessage]) -> tuple[list[AnyMessage], bool]:
+    """Mask stale menu content for the model and report whether a current result exists."""
     includes_menu = False
     messages = []
     for message in history:
@@ -70,6 +72,7 @@ def _current_menu_history(history: list[AnyMessage]) -> tuple[list[AnyMessage], 
 
 
 def _current_turn_tools(history: list[AnyMessage]) -> set[str]:
+    """Collect tool names from results after the latest customer message."""
     used = set()
     for message in reversed(history):
         if isinstance(message, HumanMessage):
@@ -82,6 +85,7 @@ def _current_turn_tools(history: list[AnyMessage]) -> set[str]:
 def _normalize_response(
     response: AIMessage, available_tools: set[str], fallback: str
 ) -> AIMessage:
+    """Accept usable text or one allowed tool call and replace invalid responses."""
     if response.invalid_tool_calls or response.additional_kwargs.get("function_call"):
         return AIMessage(content=fallback)
 
@@ -101,6 +105,7 @@ def _normalize_response(
 
 
 def _with_add_next_step(reply: AIMessage) -> AIMessage:
+    """Replace model questions with the standard follow-up after a cart addition."""
     sentences = re.split(r"(?<=[.!?])(?=\s)|(?=\n)", reply.text)
     summary = "".join(sentence for sentence in sentences if "?" not in sentence).strip()
     content = f"{summary or CART_UPDATED} {ADD_NEXT_STEP}"
@@ -108,6 +113,7 @@ def _with_add_next_step(reply: AIMessage) -> AIMessage:
 
 
 def _tool_error(error: Exception) -> str:
+    """Show tool validation messages and log only the type of unexpected errors."""
     if isinstance(error, ToolException):
         return str(error)
     logger.debug("Tool invocation failed (%s)", type(error).__name__)
@@ -121,6 +127,7 @@ def build_graph(
     *,
     on_tool_event: Callable[[str, str], None] | None = None,
 ) -> CompiledStateGraph:
+    """Compile the model, tools and checkout nodes into a checkpointed graph."""
     model = create_model(settings)
     confirm_order = checkout_tool(store)
     cart = cart_tools(store)
@@ -133,6 +140,7 @@ def build_graph(
     system_message = SystemMessage(content=SYSTEM_PROMPT)
 
     def emit(tool: str, status: str) -> None:
+        """Forward a tool status when an event callback is configured."""
         if on_tool_event is not None:
             on_tool_event(tool, status)
 
@@ -140,6 +148,7 @@ def build_graph(
         request: ToolCallRequest,
         execute: Callable[[ToolCallRequest], ToolMessage | Command],
     ) -> ToolMessage | Command:
+        """Report tool outcomes and mark successful checkout preparation as pending."""
         if request.tool is None:
             return execute(request)
         name = request.tool.name
@@ -158,6 +167,7 @@ def build_graph(
         return result
 
     def agent(state: State) -> dict[str, list[AIMessage]]:
+        """Choose the model's tool access for this turn and return its reply or a fallback."""
         history = state["messages"]
         last = history[-1]
         if isinstance(last, ToolMessage) and last.status == "error":
@@ -193,6 +203,7 @@ def build_graph(
         return {"messages": [reply]}
 
     def route_agent(state: State) -> Literal["prepare_confirmation", "tools", "__end__"]:
+        """Send tool requests to checkout preparation or ordinary tools, or end the turn."""
         last = state["messages"][-1]
         if isinstance(last, AIMessage) and last.tool_calls:
             if last.tool_calls[0]["name"] == confirm_order.name:
@@ -201,6 +212,7 @@ def build_graph(
         return END
 
     def route_confirmation(state: State) -> Literal["await_confirmation", "agent"]:
+        """Pause for approval when checkout has a snapshot or return to the agent."""
         last = state["messages"][-1]
         if (
             isinstance(last, ToolMessage)
@@ -211,6 +223,7 @@ def build_graph(
         return "agent"
 
     def _await_confirmation(state: State) -> Command[Literal["place_order", "__end__"]]:
+        """Pause the graph for approval and keep the cart if the customer declines."""
         decision = interrupt(state["order_snapshot"])
         if decision == "approve":
             return Command(goto="place_order")
@@ -228,6 +241,7 @@ def build_graph(
     def place_order(
         state: State, config: RunnableConfig
     ) -> Command[Literal["await_confirmation", "__end__"]]:
+        """Complete checkout for the approved cart or request approval for a changed cart."""
         thread_id = config["configurable"]["thread_id"]
         approved = state["order_snapshot"]
         current = store.get_order(thread_id)

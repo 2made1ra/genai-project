@@ -31,10 +31,12 @@ NEXT_STEP_QUESTION = "Хотите добавить что-нибудь ещё �
 
 
 def tool_call(name: str, call_id: str, **args: object) -> AIMessage:
+    """Create an assistant message with one tool call and its arguments."""
     return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": call_id}])
 
 
 def scripted_model(*responses: AIMessage | Exception) -> tuple[Mock, Mock]:
+    """Return a fake model and a spy that records invocations and available tools."""
     reply = Mock(side_effect=responses)
     model = Mock()
     model.invoke.side_effect = lambda messages: reply((), messages)
@@ -48,10 +50,12 @@ class ScriptedChatModel(GenericFakeChatModel):
     model_name: str = "test-model"
 
     def bind_tools(self, tools, **kwargs):
+        """Bind the allowed tools to the scripted chat model."""
         return self.bind(tools=tools, **kwargs)
 
 
 def offline_session(test: TestCase) -> tuple[Path, Settings]:
+    """Create a temporary database path and offline settings with a dummy API key."""
     db_path = Path(test.enterContext(TemporaryDirectory())) / "test.db"
     test.enterContext(
         patch.dict("os.environ", {"LANGFUSE_MEDIA_UPLOAD_ENABLED": "false"}, clear=True)
@@ -68,6 +72,7 @@ def offline_session(test: TestCase) -> tuple[Path, Settings]:
 
 class MenuCliTest(TestCase):
     def setUp(self) -> None:
+        """Prepare isolated settings and storage for one CLI test."""
         self.db_path, self.settings = offline_session(self)
 
     def run_cli(
@@ -77,11 +82,13 @@ class MenuCliTest(TestCase):
         expected_tool_logs: tuple[str, ...] | None = None,
         settings: Settings | None = None,
     ) -> str:
+        """Run the plain CLI with scripted input and optionally check its tool logs."""
         output = StringIO()
         logs = StringIO()
         inputs = iter((*requests, "выход"))
 
         def next_input(_prompt: str) -> str:
+            """Return the next scripted input, resolving hooks and raising scripted exceptions."""
             request = next(inputs)
             if isinstance(request, Exception):
                 raise request
@@ -105,6 +112,7 @@ class MenuCliTest(TestCase):
         return output.getvalue()
 
     def assert_confirmation(self, output: str, milk_label: str, total: str) -> None:
+        """Check the localized latte, milk choice, and checkout total."""
         localized = output.casefold()
         self.assertIn("латте", localized)
         self.assertIn(milk_label, localized)
@@ -112,6 +120,7 @@ class MenuCliTest(TestCase):
         self.assertTrue(any(total in line for line in total_lines), total_lines)
 
     def run_conversation(self, first_response: AIMessage | Exception):
+        """Run two turns and verify that the second turn reuses the first menu result."""
         model, reply = scripted_model(
             tool_call("get_menu", "menu-call"),
             first_response,
@@ -144,6 +153,7 @@ class MenuCliTest(TestCase):
         return output, follow_up_messages, results[0]
 
     def test_cli_reads_menu_once_and_reuses_it(self):
+        """Check reuse of one localized menu result with the expected latte price."""
         output, _, result = self.run_conversation(
             AIMessage(content="В меню есть латте.")
         )
@@ -156,6 +166,7 @@ class MenuCliTest(TestCase):
         self.assertEqual(payload["labels_ru"]["drinks"]["Latte"], "Латте")
 
     def test_model_timeout_after_lookup_keeps_menu_in_history(self):
+        """Verify a model timeout retains the fetched menu and returns a safe error."""
         output, history, _ = self.run_conversation(TimeoutError("provider timeout"))
 
         error_reply = "Не удалось получить ответ. Попробуйте чуть позже."
@@ -164,6 +175,7 @@ class MenuCliTest(TestCase):
         self.assertEqual(history[-2].content, error_reply)
 
     def test_provider_retries_keep_completed_cart_mutation(self):
+        """Check retry limits and cart persistence after provider failures."""
         add_request = "Добавьте латте с овсяным молоком"
         timeout_request = "Покажите меню"
         permanent_error_request = "Что в корзине?"
@@ -173,6 +185,7 @@ class MenuCliTest(TestCase):
         requests: list[httpx.Request] = []
 
         def handle_request(request: httpx.Request) -> httpx.Response:
+            """Record the HTTP request and return or raise its scripted provider response."""
             requests.append(request)
             last_message = json.loads(request.content)["messages"][-1]
             if last_message["role"] == "tool":
@@ -257,6 +270,7 @@ class MenuCliTest(TestCase):
         self.assertEqual(order["total"], 450)
 
     def test_cli_restores_conversation_and_cart_across_restarts(self):
+        """Check that restarted sessions restore dialogue and the current cart."""
         model, _ = scripted_model(
             tool_call("get_menu", "menu"),
             AIMessage(content="Попробуйте латте с овсяным молоком."),
@@ -341,6 +355,7 @@ class MenuCliTest(TestCase):
         )
 
     def test_cli_adds_all_drinks_after_milk_clarification(self):
+        """Verify that the milk choice applies to the batch and produces one follow-up question."""
         store = Store(self.db_path)
         thread = store.active_thread(user_id=1)
         request = "Давай 2 латте и капучино"
@@ -362,6 +377,7 @@ class MenuCliTest(TestCase):
         )
 
         def choose_milk() -> str:
+            """Verify the cart is empty before supplying the requested milk choice."""
             self.assertIsNone(store.get_order(thread))
             return choice
 
@@ -395,6 +411,7 @@ class MenuCliTest(TestCase):
         )
 
     def test_cli_rejects_entire_batch_if_later_drink_is_invalid(self):
+        """Check that an invalid later item rejects the batch and preserves the cart."""
         store = Store(self.db_path)
         thread = store.active_thread(user_id=1)
         original_cart = store.add_to_order(thread, [("Espresso", None, 1)])
@@ -421,6 +438,7 @@ class MenuCliTest(TestCase):
                 self.assertEqual(store.get_order(thread), original_cart)
 
     def test_store_isolates_users_and_preserves_prices_at_addition(self):
+        """Check user isolation and that each item retains the price recorded at addition."""
         store = Store(self.db_path)
         thread = store.active_thread(user_id=1)
         other_thread = store.active_thread(user_id=2)
@@ -445,6 +463,7 @@ class MenuCliTest(TestCase):
         self.assertIsNone(store.get_order(other_thread))
 
     def test_cli_logs_tool_errors_without_exposing_arguments(self):
+        """Check that tool error logs contain only names and statuses."""
         model, reply = scripted_model(
             tool_call(
                 "add_to_order",
@@ -466,6 +485,7 @@ class MenuCliTest(TestCase):
         self.assertIn("Корзина пуста.", output)
 
     def test_demo_traces_each_turn_and_checkout_resume(self):
+        """Check that each turn and checkout decision records its expected trace events."""
         thread = Store(self.db_path).active_thread(user_id=1)
         settings = self.settings.model_copy(
             update={
@@ -479,6 +499,7 @@ class MenuCliTest(TestCase):
         self.addCleanup(provider.shutdown)
 
         def create_langfuse(**kwargs) -> Langfuse:
+            """Create a Langfuse client that exports spans to the in-memory collector."""
             client = Langfuse(**kwargs, tracer_provider=provider, span_exporter=exporter)
             self.addCleanup(client.shutdown)
             return client
@@ -558,6 +579,7 @@ class MenuCliTest(TestCase):
                 )
 
     def test_checkout_resume_decline_then_complete_and_start_new_thread(self):
+        """Verify that resumed checkout keeps the cart on decline and starts a new thread on approval."""
         model, reply = scripted_model(
             tool_call("add_to_order", "add", items=[{"drink": "Latte", "milk": "Oat"}]),
             AIMessage(content="Добавил латте."),
@@ -655,6 +677,7 @@ class MenuCliTest(TestCase):
         )
 
     def test_checkout_requires_new_approval_when_cart_changes(self):
+        """Require a fresh checkout decision after the cart contents or total changes."""
         store = Store(self.db_path)
         changes = (("Almond", "миндальное", "$4.50"), ("Whole", "цельное", "$4.00"))
         for milk, label, price in changes:
@@ -676,6 +699,7 @@ class MenuCliTest(TestCase):
                 model, reply = scripted_model()
 
                 def approve_old_prompt() -> str:
+                    """Refresh a stale prompt in a second session before approving the original prompt."""
                     refreshed = self.run_cli(
                         model,
                         "y",

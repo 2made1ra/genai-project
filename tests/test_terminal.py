@@ -20,6 +20,7 @@ from test_menu_cli import NEXT_STEP_QUESTION, ScriptedChatModel, offline_session
 
 class TerminalTest(TestCase):
     def test_plain_cli_imports_without_rich(self):
+        """Verify plain CLI imports when Rich is unavailable."""
         result = subprocess.run(
             [
                 sys.executable,
@@ -35,6 +36,7 @@ class TerminalTest(TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_animated_portraits_distinguish_thinking_from_menu(self):
+        """Check distinct poses, bounded geometry, and timely gesture transitions."""
         for ascii_mode in (False, True):
             with self.subTest(ascii_mode=ascii_mode):
                 output = StringIO()
@@ -87,6 +89,7 @@ class TerminalTest(TestCase):
             self.assertNotEqual(pose, [row[1:22] for row in ui._render().plain.splitlines()[-6:]])
 
     def test_animated_cli_menu_and_checkout_across_views(self):
+        """Verify menu reuse, trace rendering, and checkout across TUI and ASCII modes."""
         menu_request = "Покажите, пожалуйста, меню"
         repeat_menu_request = "Какие напитки у вас есть?"
         filtered_menu_request = "Покажите меню без молока"
@@ -130,11 +133,13 @@ class TerminalTest(TestCase):
         self.assertEqual(len(labels.drinks), 17)
 
         def render() -> str:
+            """Capture the current Rich terminal frame as plain text."""
             with console.capture() as captured:
                 console.print(ui._render(), crop=False)
             return captured.get()
 
         def frame() -> str:
+            """Check frame dimensions and reject raw payloads and private metadata."""
             rendered = render()
             rows = rendered.splitlines()
             self.assertEqual(len(rows), console.height)
@@ -144,15 +149,18 @@ class TerminalTest(TestCase):
             return rendered
 
         def assert_drinks(rendered: str) -> None:
+            """Check that the frame contains every localized drink name."""
             self.assertEqual([name for name in labels.drinks.values() if name not in rendered], [])
 
         def assert_trace(rendered: str, *patterns: str) -> None:
+            """Match trace entries in order, consuming each match before the next."""
             for pattern in patterns:
                 match = re.search(pattern, rendered)
                 self.assertIsNotNone(match, f"Trace missing {pattern!r} in remaining rows")
                 rendered = rendered[match.end():]
 
         def assert_menu_trace(rendered: str) -> None:
+            """Check ordered menu spans, reported token counts, and per-turn metrics."""
             assert_trace(
                 rendered,
                 rf"● agent\s+{duration}",
@@ -174,17 +182,20 @@ class TerminalTest(TestCase):
             self.assertEqual(rendered.count("Output tokens:"), 1)
 
         def assert_pending(rendered: str) -> None:
+            """Check the current cart total and confirm that checkout awaits approval."""
             for expected in ("confirm_order", "Ожидает ответа", "Подтвердить заказ? [y/n]", "$7.00"):
                 self.assertIn(expected, rendered)
             self.assertNotIn("place_order", rendered)
             self.assertNotIn("Заказ оформлен", rendered)
 
         def assert_added_prompt(rendered: str) -> None:
+            """Check that a successful add asks for the next step once before checkout begins."""
             self.assertEqual(rendered.count(NEXT_STEP_QUESTION), 1)
             self.assertNotIn("confirm_order", rendered)
             self.assertNotIn("place_order", rendered)
 
         def answer_in_compact_view(answer: str):
+            """Type and verify a confirmation answer at 22×5 before submitting it."""
             original_size = console.size
             console.size = (22, 5)
             yield answer.encode()
@@ -193,6 +204,7 @@ class TerminalTest(TestCase):
             yield b"\n"
 
         def script():
+            """Drive a synthetic menu-to-checkout session and verify each rendered stage."""
             menu_bytes = menu_request.encode()
             yield menu_bytes[:1]
             yield menu_bytes[1:] + b"\n"
@@ -344,6 +356,7 @@ class TerminalTest(TestCase):
         before_save = []
 
         def place_order(current_store, thread_id, snapshot):
+            """Capture the frame immediately before the real SQLite save."""
             before_save.append(render())
             return actual_place_order(current_store, thread_id, snapshot)
 

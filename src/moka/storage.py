@@ -44,17 +44,20 @@ COMMIT;
 
 class Store:
     def __init__(self, path: Path) -> None:
+        """Initialize the SQLite schema at the given path."""
         self.path = path
         with self._connect() as connection:
             connection.executescript(SCHEMA)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
+        """Enable foreign keys and close the connection after commit or rollback."""
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute("PRAGMA foreign_keys = ON")
             yield connection
 
     def active_thread(self, user_id: int) -> str:
+        """Return the user's active conversation ID or create a conversation atomically."""
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             connection.execute(
@@ -79,6 +82,7 @@ class Store:
             return thread_id
 
     def get_order(self, thread_id: str) -> OrderSnapshot | None:
+        """Read a consistent snapshot of the conversation's active cart, if one exists."""
         with self._connect() as connection:
             connection.execute("BEGIN")
             order_id = self._active_order_id(connection, thread_id)
@@ -89,6 +93,7 @@ class Store:
     def add_to_order(
         self, thread_id: str, items: list[tuple[str, str | None, int]]
     ) -> OrderSnapshot:
+        """Validate and price the full batch, then add it in one transaction."""
         if not items:
             raise ValueError("At least one order item is required")
         menu, _ = load_menu()
@@ -123,6 +128,7 @@ class Store:
             return self._snapshot(connection, order_id)
 
     def clear_order(self, thread_id: str) -> OrderSnapshot | None:
+        """Remove all items from the active cart while keeping its order ID."""
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             order_id = self._active_order_id(connection, thread_id)
@@ -132,6 +138,7 @@ class Store:
             return {"order_id": order_id, "items": [], "total": 0}
 
     def place_order(self, thread_id: str, snapshot: OrderSnapshot) -> bool:
+        """Complete the order and conversation atomically if the approved cart still matches."""
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             order_id = self._active_order_id(connection, thread_id)
@@ -151,6 +158,7 @@ class Store:
 
     @staticmethod
     def _active_order_id(connection: sqlite3.Connection, thread_id: str) -> int | None:
+        """Find an order ID only when both the order and conversation are active."""
         row = connection.execute(
             """
             SELECT orders.id FROM orders
@@ -165,6 +173,7 @@ class Store:
 
     @staticmethod
     def _snapshot(connection: sqlite3.Connection, order_id: int) -> OrderSnapshot:
+        """Read items in insertion order and total their saved prices in USD cents."""
         rows = connection.execute(
             """
             SELECT drink, milk, quantity, unit_price FROM order_items

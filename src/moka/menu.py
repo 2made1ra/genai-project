@@ -32,6 +32,7 @@ class Menu(BaseModel):
 
     @model_validator(mode="after")
     def validate_drink_names(self) -> Self:
+        """Require each drink key to appear in only one menu category."""
         names: set[str] = set()
         for category in self.categories.values():
             for drink in category.prices_cents:
@@ -75,6 +76,7 @@ class MenuLabels(BaseModel):
 
 
 def _load_yaml(path: Path) -> object:
+    """Read a UTF-8 YAML file and report invalid YAML with its path."""
     with path.open(encoding="utf-8") as stream:
         try:
             return yaml.safe_load(stream)
@@ -83,6 +85,7 @@ def _load_yaml(path: Path) -> object:
 
 
 def _validate_labels(group: str, labels: dict[str, str], expected: set[str]) -> None:
+    """Require one Russian label per menu key and reject case-insensitive duplicates."""
     missing = expected - labels.keys()
     unknown = labels.keys() - expected
     if missing or unknown:
@@ -104,6 +107,7 @@ def load_menu(
     path: Path = Path("config/menu.yaml"),
     labels_path: Path = Path("config/menu.ru.yaml"),
 ) -> tuple[Menu, MenuLabels]:
+    """Load and cache the validated menu and its matching Russian labels."""
     menu = Menu.model_validate(_load_yaml(path))
     labels = MenuLabels.model_validate(_load_yaml(labels_path))
     drinks = {
@@ -117,6 +121,7 @@ def load_menu(
 
 
 def serialize_menu(menu: Menu, labels: MenuLabels) -> str:
+    """Encode the USD menu and Russian labels as JSON for the model."""
     return json.dumps(
         {
             "currency": "USD",

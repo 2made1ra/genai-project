@@ -34,6 +34,7 @@ CHECKOUT_DECISIONS = {"y": "approve", "n": "disapprove"}
 def _tool_logging(
     on_event: Callable[[str, str], None] | None = None,
 ) -> Iterator[Callable[[str, str], None]]:
+    """Provide a scoped tool event logger while the context is open."""
     if getenv("LOGURU_AUTOINIT", "true").lower() in {"1", "true", "yes", "y", "ok", "on"}:
         with suppress(ValueError):
             logger.remove(0)
@@ -43,6 +44,7 @@ def _tool_logging(
     write_stderr = on_event is None or not stderr.isatty()
 
     def sink(message: Message) -> None:
+        """Send the log line to stderr and the tool status to the UI as configured."""
         if write_stderr:
             stderr.write(message)
             stderr.flush()
@@ -62,6 +64,7 @@ def _tool_logging(
     )
 
     def emit(tool: str, status: str) -> None:
+        """Log a tool name and status as structured event fields."""
         tool_logger.info("tool={tool} status={status}", tool=tool, status=status)
 
     try:
@@ -71,11 +74,13 @@ def _tool_logging(
 
 
 def _dollars(cents: int) -> str:
+    """Format integer USD cents as dollars with two decimal places."""
     dollars, remainder = divmod(cents, 100)
     return f"${dollars}.{remainder:02d}"
 
 
 def _checkout_answer(snapshot: OrderSnapshot) -> str:
+    """Show the localized cart and read a valid y or n response."""
     try:
         _, labels = load_menu()
         drinks, milks = labels.drinks, labels.milk
@@ -106,6 +111,7 @@ def _run_session(
     trace_turn: TraceTurn,
     ui: Terminal | None,
 ) -> None:
+    """Resume the active conversation and process chat turns and checkout decisions."""
     thread_id = store.active_thread(user_id=1)
     config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
     messages_seen = 0
@@ -166,6 +172,7 @@ def _run_session(
 def _terminal(
     mode: Literal["tui", "ascii"] | None, model: str,
 ) -> AbstractContextManager[Terminal | None]:
+    """Open the requested interactive view when both streams are terminals."""
     if mode is None or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return nullcontext()
 
@@ -175,6 +182,7 @@ def _terminal(
 
 
 def main(mode: Literal["tui", "ascii"] | None = None) -> int:
+    """Initialize the CLI and run the session, returning a process exit code."""
     try:
         settings = load_settings()
     except (OSError, ValueError):

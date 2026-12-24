@@ -194,6 +194,7 @@ _MASCOT_POSES = {
 
 @cache
 def _art_data() -> tuple[int, bytes, tuple[Color, ...]]:
+    """Load and cache the portrait palette and indexed frame bytes."""
     data = decompress(files("moka.terminal").joinpath("portrait.bin").read_bytes())
     palette_end = 1 + 3 * (data[0] + 1)
     rgb = [tuple(data[start:start + 3]) for start in range(1, palette_end, 3)]
@@ -203,15 +204,18 @@ def _art_data() -> tuple[int, bytes, tuple[Color, ...]]:
 
 @cache
 def _pixel_style(top: int, bottom: int) -> Style:
+    """Map two vertical pixel colors onto the foreground and background."""
     _, _, colors = _art_data()
     return Style(color=colors[top] if top != bottom else None, bgcolor=colors[bottom])
 
 
 def _samples(source_size: int, output_size: int) -> list[int]:
+    """Find the source pixel nearest the center of each output sample."""
     return [(2 * index + 1) * source_size // (2 * output_size) for index in range(output_size)]
 
 
 def _pixels(frame: bytes, width: int, height: int) -> Text:
+    """Render pairs of pixel rows as colored half-block terminal cells."""
     result = Text()
     columns = _samples(_WIDTH, width)
     scanlines = _samples(_HEIGHT, height * 2)
@@ -228,6 +232,7 @@ def _pixels(frame: bytes, width: int, height: int) -> Text:
 
 @lru_cache(maxsize=96)
 def _render_frame(index: int, width: int, height: int) -> Text:
+    """Decode one indexed frame at the requested size and cache the result."""
     offset, data, _ = _art_data()
     size = _WIDTH * _HEIGHT
     start = offset + index * size
@@ -236,6 +241,7 @@ def _render_frame(index: int, width: int, height: int) -> Text:
 
 
 def portrait(scene: str, tick: int, width: int, height: int) -> Text:
+    """Fit a scene frame into the available cells while preserving its proportions."""
     if width < 1 or height < 1:
         return Text()
     aspect = _HEIGHT / (2 * _WIDTH)
@@ -246,6 +252,7 @@ def portrait(scene: str, tick: int, width: int, height: int) -> Text:
 
 
 def mascot(scene: str, tick: int) -> list[Text]:
+    """Pick and color one of the ASCII poses for the current animation tick."""
     accent, first_pose, second_pose = _MASCOT_POSES[scene]
     if scene == "idle":
         alternate = 35 <= tick % _FRAMES_PER_SCENE < 38

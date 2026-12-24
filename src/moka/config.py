@@ -32,12 +32,14 @@ class Settings(BaseSettings):
     @field_validator("polza_api_key")
     @classmethod
     def validate_api_key(cls, key: SecretStr) -> SecretStr:
+        """Reject empty and whitespace-only Polza API keys."""
         if not key.get_secret_value().strip():
             raise ValueError("Set POLZA_API_KEY in .env or the environment")
         return key
 
 
 def load_settings() -> Settings:
+    """Validate model settings from YAML and load credentials from the environment or .env."""
     with Path("config/config.yaml").open(encoding="utf-8") as stream:
         try:
             config = yaml.safe_load(stream)

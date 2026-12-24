@@ -5,11 +5,11 @@ status: Review
 assignee:
   - '@codex'
 created_date: '2026-12-23T13:23:15Z'
-updated_date: '2026-12-24T13:52:53Z'
+updated_date: '2026-12-24T13:54:48Z'
 field_updated_at:
   status: '2026-12-24T13:45:32.349Z'
   assignee: '2026-12-24T13:09:32.930Z'
-  content: '2026-12-24T13:52:53.817Z'
+  content: '2026-12-24T13:54:48.974Z'
 labels: []
 dependencies:
   - TASK-9
@@ -32,6 +32,11 @@ modified_files:
   - src/moka/graph.py
   - src/moka/prompts.py
   - GUIDE.md
+  - src/moka/config.py
+  - src/moka/menu.py
+  - src/moka/storage.py
+  - src/moka/tools.py
+  - src/moka/tracing.py
 priority: low
 ordinal: 11000
 workflow_history:
@@ -117,4 +122,6 @@ Saved the approved Russian system prompt paragraph in GUIDE.md step 20. Terminal
 Implemented expanded Ctrl+T in ASCII and TUI. Model and tool callbacks supply durations, usage when available, ordered decisions and safe structured results. Checkout traces separate the actual interrupt, customer decision and graph placement. Measured graph totals omit user wait time. Restored history omits unobserved timing. All 14 offline tests passed, including unchanged call counts and approval chronology. No paid requests. Open — review the terminal interface and approve the combined GUIDE.md step 21.
 
 Saved approved GUIDE.md step 21 covering terminal modes, callback timing and menu reuse. Self-check questions remain optional. The user requested short function docstrings throughout the application and tests before publication.
+
+Added short English docstrings to the remaining 167 application and test functions, preserving the existing tool descriptions. All 14 offline tests passed at the final review. No live provider calls.
 <!-- SECTION:NOTES:END -->

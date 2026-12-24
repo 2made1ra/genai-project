@@ -26,6 +26,7 @@ class DrinkRequest(BaseModel):
 
 @cache
 def menu_revision() -> str:
+    """Cache a menu revision based on both YAML files' timestamps and sizes."""
     files = (Path("config/menu.yaml"), Path("config/menu.ru.yaml"))
     stats = [path.stat() for path in files]
     return ":".join(f"{stat.st_mtime_ns}/{stat.st_size}" for stat in stats)
@@ -40,6 +41,7 @@ def get_menu() -> tuple[str, str]:
 
 
 def _canonical_key(value: str, labels: dict[str, str]) -> str:
+    """Match menu keys and Russian labels case-insensitively or pass unknown values through."""
     normalized = value.strip().casefold()
     for key, label in labels.items():
         if normalized in (key.casefold(), label.casefold()):
@@ -48,6 +50,7 @@ def _canonical_key(value: str, labels: dict[str, str]) -> str:
 
 
 def _order_result(order: OrderSnapshot | None) -> str:
+    """Return cart JSON with Russian item names and USD totals in cents."""
     items = []
     if order and order["items"]:
         _, labels = load_menu()
@@ -71,10 +74,12 @@ def _order_result(order: OrderSnapshot | None) -> str:
 
 
 def _thread_id(runtime: ToolRuntime) -> str:
+    """Read the conversation ID from the graph configuration supplied to the tool."""
     return runtime.config["configurable"]["thread_id"]
 
 
 def cart_tools(store: Store) -> list[BaseTool]:
+    """Build the model's add, read and clear cart tools around the shared store."""
     @tool
     def add_to_order(
         items: Annotated[list[DrinkRequest], Field(min_length=1)],
@@ -120,6 +125,7 @@ def cart_tools(store: Store) -> list[BaseTool]:
 
 
 def checkout_tool(store: Store) -> BaseTool:
+    """Build the tool that saves a cart snapshot in graph state for approval."""
     @tool
     def confirm_order(runtime: ToolRuntime) -> Command:
         """Show the cart for explicit customer approval before placing an order."""
