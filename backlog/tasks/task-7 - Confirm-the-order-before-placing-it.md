@@ -5,11 +5,11 @@ status: Review
 assignee:
   - '@codex'
 created_date: '2026-12-20T13:05:26Z'
-updated_date: '2026-12-24T11:48:06Z'
+updated_date: '2026-12-24T13:58:45Z'
 field_updated_at:
   status: '2026-12-24T11:40:54.152Z'
   assignee: '2026-12-24T11:37:36.217Z'
-  content: '2026-12-24T11:48:06.025Z'
+  content: '2026-12-24T13:58:45.501Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -68,4 +68,8 @@ Approved single block. Route model requests for confirm_order through a checkpoi
 Implemented checkpointed confirm_order, interrupt-specific CLI resume, graph-only placement and atomic SQLite snapshot verification. Review identified and resolved an outdated prompt risk across two CLI instances. Final make test passed all six offline cases in 0.275 s with a mocked model and temporary SQLite. Checked restart, invalid input, decline, hidden place_order, full reapproval on milk or total changes, stale prompt ID, retained rows/history and fresh thread. No live provider or Docker checks for this step. Next — review and approve Step 15 before saving. Self-check deferred. Next milestone m-3 starts with TASK-8 tool logs. No commit or push approved.
 
 Saved — user-approved GUIDE.md Step 15 covers the checkout flow, interrupt IDs, snapshot checks and deferred self-checks. User requested continuing to m-3 TASK-8 with Loguru in this chat.
+
+Covered — post-add declines can end the turn without checkout. User chose a context-specific finish_adding tool with graph-managed state and model interpretation. Keep explicit y/n and avoid a separate classification request. Next — review routing and offline regression.
+
+Review — finish_adding is a model-facing alias for confirm_order. The graph owns awaiting_more_items and preserves explicit y/n. All 15 offline tests passed, including restart and decline. Open — live model interpretation unverified. Next — user review and GUIDE.md Step 22 approval.
 <!-- SECTION:NOTES:END -->

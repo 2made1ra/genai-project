@@ -578,6 +578,48 @@ class MenuCliTest(TestCase):
                     [tool for tool, status in events if status not in {"declined", "approved"}],
                 )
 
+    def test_finish_adding_after_restart_prepares_checkout(self):
+        """Restore the post-add context and show the cart for approval in one model call."""
+        model, reply = scripted_model(
+            tool_call("finish_adding", "no-context"),
+            tool_call("add_to_order", "add", items=[{"drink": "Latte", "milk": "Oat"}]),
+            AIMessage(content="Добавил латте."),
+        )
+        output = self.run_cli(
+            model,
+            "Нет",
+            "Латте на овсяном",
+            expected_tool_logs=("tool=add_to_order status=success",),
+        )
+        self.assertIn(NEXT_STEP_QUESTION, output)
+        self.assertNotIn("finish_adding", reply.call_args_list[0].args[0])
+
+        store = Store(self.db_path)
+        thread = store.active_thread(user_id=1)
+        original_order = store.get_order(thread)
+        self.assertIsNotNone(original_order)
+
+        model, reply = scripted_model(tool_call("finish_adding", "finished"))
+        output = self.run_cli(
+            model,
+            "Не хочу добавлять ничего",
+            "n",
+            expected_tool_logs=(
+                "tool=confirm_order status=pending",
+                "tool=confirm_order status=declined",
+            ),
+        )
+        self.assert_confirmation(output, "овсяное", "$4.50")
+        self.assertIn("Заказ не оформлен. Корзина сохранена.", output)
+        self.assertEqual(reply.call_count, 1)
+        self.assertIn("finish_adding", reply.call_args.args[0])
+        self.assertEqual(store.active_thread(user_id=1), thread)
+        self.assertEqual(store.get_order(thread), original_order)
+
+        model, reply = scripted_model(AIMessage(content="Хорошо."))
+        self.run_cli(model, "Спасибо", expected_tool_logs=())
+        self.assertNotIn("finish_adding", reply.call_args.args[0])
+
     def test_checkout_resume_decline_then_complete_and_start_new_thread(self):
         """Verify that resumed checkout keeps the cart on decline and starts a new thread on approval."""
         model, reply = scripted_model(

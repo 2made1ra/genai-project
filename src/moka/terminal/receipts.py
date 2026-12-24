@@ -403,7 +403,8 @@ def _model_rows(span: Span, width: int) -> list[Text]:
     prefix = "tool_call → "
     if decision.startswith(prefix):
         names = decision.removeprefix(prefix).split(", ")
-        decision = decision if all(name in _TOOLS for name in names) else "tool_call"
+        if not all(name in _TOOLS or name == "finish_adding" for name in names):
+            decision = "tool_call"
         fields.append(("Decision", decision))
     elif decision in _MODEL_DECISIONS:
         fields.append(("Decision", decision))

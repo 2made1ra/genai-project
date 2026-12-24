@@ -21,5 +21,6 @@ class OrderSnapshot(TypedDict):
 
 
 class State(MessagesState):
+    awaiting_more_items: NotRequired[bool]
     order_snapshot: NotRequired[OrderSnapshot | None]
     confirmed: NotRequired[bool]

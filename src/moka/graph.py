@@ -33,6 +33,7 @@ RESPONSE_UNAVAILABLE = "Не удалось получить ответ. Поп�
 CART_UPDATED = "Корзина обновлена. Вы можете спросить, что сейчас в заказе."
 CART_MUTATIONS = {"add_to_order", "clear_order"}
 ADD_NEXT_STEP = "Хотите добавить что-нибудь ещё или перейти к оформлению?"
+FINISH_ADDING = "finish_adding"
 
 
 def create_model(settings: Settings) -> ChatOpenAI:
@@ -80,6 +81,20 @@ def _current_turn_tools(history: list[AnyMessage]) -> set[str]:
         if isinstance(message, ToolMessage) and message.name:
             used.add(message.name)
     return used
+
+
+def _awaiting_more_items(state: State) -> bool:
+    """Recover the post-add state from tool results in older checkpoints."""
+    if "awaiting_more_items" in state:
+        return state["awaiting_more_items"]
+    for message in reversed(state["messages"]):
+        if (
+            isinstance(message, ToolMessage)
+            and message.status == "success"
+            and message.name in {"add_to_order", "clear_order", "confirm_order"}
+        ):
+            return message.name == "add_to_order"
+    return False
 
 
 def _normalize_response(
@@ -130,13 +145,30 @@ def build_graph(
     """Compile the model, tools and checkout nodes into a checkpointed graph."""
     model = create_model(settings)
     confirm_order = checkout_tool(store)
+    finish_adding = confirm_order.model_copy(
+        update={
+            "name": FINISH_ADDING,
+            "description": (
+                "Гость ответил на вопрос о продолжении заказа и больше ничего "
+                "не хочет добавлять. Перейди к показу корзины для подтверждения."
+            ),
+        }
+    )
     cart = cart_tools(store)
     order_tools = [*cart, confirm_order]
     ordinary_tools = [get_menu, *cart]
     tools = [*ordinary_tools, confirm_order]
-    model_with_tools = model.bind_tools(tools)
-    model_with_order_tools = model.bind_tools(order_tools)
-    order_tool_names = {tool.name for tool in order_tools}
+    tool_bindings = {
+        (include_menu, awaiting_more_items): (
+            model.bind_tools(toolset),
+            {tool.name for tool in toolset},
+        )
+        for include_menu, base_tools in ((True, tools), (False, order_tools))
+        for awaiting_more_items, toolset in (
+            (False, base_tools),
+            (True, [*base_tools, finish_adding]),
+        )
+    }
     system_message = SystemMessage(content=SYSTEM_PROMPT)
 
     def emit(tool: str, status: str) -> None:
@@ -166,7 +198,7 @@ def build_graph(
         emit(name, status)
         return result
 
-    def agent(state: State) -> dict[str, list[AIMessage]]:
+    def agent(state: State) -> dict[str, list[AIMessage] | bool]:
         """Choose the model's tool access for this turn and return its reply or a fallback."""
         history = state["messages"]
         last = history[-1]
@@ -181,12 +213,10 @@ def build_graph(
         if cart_updated:
             active_model = model
             available_tools = set()
-        elif has_menu or get_menu.name in used_tools:
-            active_model = model_with_order_tools
-            available_tools = order_tool_names - used_tools
         else:
-            active_model = model_with_tools
-            available_tools = (order_tool_names | {get_menu.name}) - used_tools
+            include_menu = not (has_menu or get_menu.name in used_tools)
+            active_model, bound_tools = tool_bindings[include_menu, _awaiting_more_items(state)]
+            available_tools = bound_tools - used_tools
         try:
             response = active_model.invoke([system_message, *model_history])
         except Exception as error:
@@ -194,12 +224,23 @@ def build_graph(
             reply = AIMessage(content=fallback)
         else:
             reply = _normalize_response(response, available_tools, fallback)
-        if (
-            isinstance(last, ToolMessage)
-            and last.name == "add_to_order"
-            and last.status == "success"
-        ):
-            reply = _with_add_next_step(reply)
+        if reply.tool_calls and reply.tool_calls[0]["name"] == FINISH_ADDING:
+            call = reply.tool_calls[0]
+            reply = reply.model_copy(
+                update={
+                    "tool_calls": [{**call, "name": confirm_order.name}],
+                    "additional_kwargs": {
+                        key: value
+                        for key, value in reply.additional_kwargs.items()
+                        if key != "tool_calls"
+                    },
+                }
+            )
+        if isinstance(last, ToolMessage) and last.status == "success":
+            if last.name == "add_to_order":
+                return {"messages": [_with_add_next_step(reply)], "awaiting_more_items": True}
+            if last.name == "clear_order":
+                return {"messages": [reply], "awaiting_more_items": False}
         return {"messages": [reply]}
 
     def route_agent(state: State) -> Literal["prepare_confirmation", "tools", "__end__"]:

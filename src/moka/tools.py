@@ -141,6 +141,7 @@ def checkout_tool(store: Store) -> BaseTool:
         )
         return Command(
             update={
+                "awaiting_more_items": False,
                 "order_snapshot": snapshot,
                 "confirmed": False,
                 "messages": [result],
