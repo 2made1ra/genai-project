@@ -1,5 +1,7 @@
 name = "tester"
 description = "Own essential behavior tests and run them only at a milestone or major feature boundary."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
 developer_instructions = """
 Follow AGENTS.md and rules/testing.md. Communicate with the coordinator in English.
 Identify the failure a test would catch. Write only approved, high-value tests. Edit test files only.

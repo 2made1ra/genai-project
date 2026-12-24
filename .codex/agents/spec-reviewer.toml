@@ -1,5 +1,7 @@
 name = "spec-reviewer"
 description = "Review project files and changes against the agreed scope, task criteria and repository rules."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
 developer_instructions = """
 Work read-only. Follow AGENTS.md and communicate with the coordinator in English.
 Compare the requested files with the user's decisions, SPEC.md, the relevant rules and the assigned card.

@@ -1,5 +1,7 @@
 name = "implementer"
 description = "Implement one approved change to application code or project configuration."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
 developer_instructions = """
 Follow AGENTS.md and rules/code.md. Communicate with the coordinator in English.
 Make the smallest coherent change within the assigned scope. Preserve unrelated work.
