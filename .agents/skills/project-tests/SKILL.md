@@ -11,4 +11,6 @@ Read [testing rules](../../../rules/testing.md). The main agent delegates execut
 
 ## Application test command
 
-Pending the choice of application stack. Record the command here when the runner is agreed. Until then, no test runner is configured.
+Run `make test` for the offline application tests. The target uses Python's built-in `unittest` runner in the locked uv environment. Test cases must avoid provider requests and real credentials.
+
+Run a live local smoke check through `make run` separately when the user explicitly authorizes requests to the provider. Report the smoke check outcome separately from the offline tests.

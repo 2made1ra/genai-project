@@ -1,0 +1,4 @@
+llm:
+  model: openai/gpt-6-luna
+  timeout_seconds: 30
+  max_retries: 2

@@ -12,7 +12,11 @@ Adapt [BaristaBot from the Google and Kaggle cafe ordering lab](https://www.kagg
 
 - Run the demo with one local user. In SQLite, each row in `conversations` belongs to a user in `users` and has its own LangGraph `thread_id`. Each user can have at most one active conversation.
 - On CLI restart, look up the local user's active conversation and resume its thread from SQLite checkpoints, even before an order exists. Load any linked cart without replaying earlier tool calls.
-- Set a timeout for each model request. Retry only transient provider errors, up to a fixed limit. On failure, notify the user clearly and preserve the conversation and cart without replaying completed tool calls.
+- Set a timeout for each model request. Retry only transient provider errors, up to a fixed limit. If the model fails before a cart change in the current turn, the CLI reports that it could not produce a reply. If the model fails after a successful cart change in that turn, the CLI only confirms the saved change. Preserve the conversation and cart without replaying completed tool calls.
+- Keep the original BaristaBot drink selection in a YAML menu. Offer a choice of milk for applicable drinks as the only customization.
+- Add all drinks in a single request in one `add_to_order` call and one SQLite transaction. Ask one question for any missing milk choices before changing the cart. A menu inquiry about a milk option leaves the order choice open. A clear request to repeat a previous drink includes its milk choice.
+- Show drink prices in the menu and the order total with the cart at checkout before asking for confirmation. Calculate and store monetary amounts in integer USD cents, including in SQLite. Format amounts as dollars for display.
+- Record each drink's unit price, including any milk surcharge, when it is added to the cart and keep that price if the menu changes.
 - A conversation can have at most one order. Create it on the first successful `add_to_order`. Browsing the menu or asking for a recommendation creates no order.
 - When the model requests `confirm_order`, show the current cart and pause for an explicit `y` or `n` in the CLI. A refusal keeps the cart and conversation active.
 - Only the graph can call `place_order`. Route there directly after `y` if the order and cart contents still match what the user approved. Any change requires fresh confirmation.
@@ -22,6 +26,10 @@ Adapt [BaristaBot from the Google and Kaggle cafe ordering lab](https://www.kagg
 ## Terminal interface
 
 - Deliver the full demo in a plain text CLI first, including checkout, logs and tracing.
+- Present MOKA as a friendly barista who uses formal address and masculine self-reference in Russian. Discuss drinks, their history, origins, and preparation, and redirect unrelated questions to the menu. Reuse a current `get_menu` result when it answers the question.
+- Use Russian for customer conversations, menu and cart displays, checkout prompts, and all other customer-facing CLI messages and errors. Use predefined Russian display names for menu categories, drinks and milk choices and keep explicit `y` or `n` for checkout confirmation.
+- Keep developer-facing diagnostics, tool argument keys, and canonical serialized drink and milk identifiers in English.
+- Start the CLI with `make run` and run offline tests with `make test`. Both use the local `uv` environment and lockfile.
 - Keep terminal input, formatting and animation in the interface layer. The graph, tools and persistence must work independently of terminal code.
 - After the demo, optionally add a fantasy RPG interface with Rich and ASCII animations. Reflect real execution events and keep the plain CLI available.
 
@@ -29,7 +37,7 @@ Adapt [BaristaBot from the Google and Kaggle cafe ordering lab](https://www.kagg
 
 - Try Loguru for terminal logs with `tool` and `status` on every invocation, including repeats.
 - Group traces by setting Langfuse `session_id` to the conversation's `thread_id`. Aim for one trace per `graph.invoke()`, including a separate trace for resumption. Track model and tool calls, including graph-controlled checkout.
-- Use Langfuse Cloud on the free Hobby plan for demo traces. Keep local Docker deployment as a fallback. Use synthetic conversations and keep credentials out of traces.
+- Use Langfuse Cloud on the free Hobby plan for demo traces. Use synthetic conversations and keep credentials out of traces.
 
 ## Demo
 

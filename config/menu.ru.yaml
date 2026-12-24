@@ -1,0 +1,32 @@
+categories:
+  Coffee: Кофе
+  Coffee with Milk: Кофе с молоком
+  Tea: Чай
+  Tea with Milk: Чай с молоком
+  Other Drinks: Другие напитки
+
+drinks:
+  Espresso: Эспрессо
+  Americano: Американо
+  Cold Brew: Колд-брю
+  Latte: Латте
+  Cappuccino: Капучино
+  Cortado: Кортадо
+  Macchiato: Макиато
+  Mocha: Мокка
+  Flat White: Флэт уайт
+  English Breakfast Tea: Английский завтрак
+  Green Tea: Зелёный чай
+  Earl Grey: Эрл Грей
+  Chai Latte: Чай-латте
+  Matcha Latte: Матча-латте
+  London Fog: Лондонский туман
+  Steamer: Стимер
+  Hot Chocolate: Горячий шоколад
+
+milk:
+  Whole: Цельное
+  "2%": Молоко 2%
+  Oat: Овсяное
+  Almond: Миндальное
+  "2% Lactose Free": Безлактозное молоко 2%

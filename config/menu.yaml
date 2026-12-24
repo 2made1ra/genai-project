@@ -1,0 +1,45 @@
+milk:
+  surcharges_cents:
+    Whole: 0
+    "2%": 0
+    Oat: 50
+    Almond: 50
+    "2% Lactose Free": 30
+
+categories:
+  Coffee:
+    milk_choice: false
+    prices_cents:
+      Espresso: 250
+      Americano: 300
+      Cold Brew: 375
+
+  Coffee with Milk:
+    milk_choice: true
+    prices_cents:
+      Latte: 400
+      Cappuccino: 400
+      Cortado: 350
+      Macchiato: 325
+      Mocha: 475
+      Flat White: 425
+
+  Tea:
+    milk_choice: false
+    prices_cents:
+      English Breakfast Tea: 275
+      Green Tea: 275
+      Earl Grey: 275
+
+  Tea with Milk:
+    milk_choice: true
+    prices_cents:
+      Chai Latte: 425
+      Matcha Latte: 475
+      London Fog: 425
+
+  Other Drinks:
+    milk_choice: true
+    prices_cents:
+      Steamer: 300
+      Hot Chocolate: 375
